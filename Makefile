@@ -151,6 +151,11 @@ phototaxis: std
 	$(CCOMP) $(CCOMP_FLAGS) -I$(SRC_DIR) ./experiments/phototaxis/phototaxis.c $(BLD_DIR)/libbehema.a $(STD_LIBS) $(CLINK_FLAGS) -o $(BIN_DIR)/phototaxis
 	$(BIN_DIR)/phototaxis
 
+# Builds and runs the phototaxis probe: measures whether newborn brains' wheels respond to which side the light is on.
+probe: std
+	$(CCOMP) $(CCOMP_FLAGS) -I$(SRC_DIR) ./experiments/phototaxis/probe.c $(BLD_DIR)/libbehema.a $(STD_LIBS) $(CLINK_FLAGS) -o $(BIN_DIR)/probe
+	$(BIN_DIR)/probe
+
 
 # Creates temporary working directories.
 create:
