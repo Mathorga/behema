@@ -21,14 +21,16 @@ measures:
       that information gets lost.
 
 The experiment is repeated with different random seeds (each one gives a different brain) and with different ratios of
-inhibitory synapses, which was the only parameter found to give some steering. Results are means over seeds, with their
-standard error.
+inhibitory synapses. Results are means over seeds, with their standard error.
+
+Homeostatic plasticity can be enabled from the command line: probe [synscale_chance [target_pulse]]. By default it's disabled.
 
 Copyright (C) 2026 Luka Micheletti
 *****************************************************************
 */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 
 #include "behema.h"
@@ -114,6 +116,8 @@ static double pr_area_activity(
 /// @brief Runs the probe on a single brain.
 static bhm_error_code_t pr_probe_brain(
     bhm_chance_t inhexc_ratio,
+    bhm_chance_t synscale_chance,
+    bhm_ticks_count_t target_pulse,
     uint32_t seed,
     pr_result_t* result
 ) {
@@ -125,6 +129,8 @@ static bhm_error_code_t pr_probe_brain(
     if (error != BHM_ERROR_NONE) return error;
     bhm_crx2d_set_pulse_mapping(&genome, BHM_PULSE_MAPPING_FPROP);
     bhm_crx2d_set_inhexc_ratio(&genome, inhexc_ratio);
+    bhm_crx2d_set_synscale_chance(&genome, synscale_chance);
+    bhm_crx2d_set_target_pulse(&genome, target_pulse);
     pr_seed_cortex(&genome, seed);
 
     pt_brain_t brain;
@@ -217,6 +223,9 @@ static double pr_get_abs_steering(pr_result_t* r) { return fabs(r->steering); }
 static double pr_get_syn_count(pr_result_t* r) { return r->syn_count; }
 
 int main(int argc, char **argv) {
+    // Homeostatic plasticity parameters, from the command line: probe [synscale_chance [target_pulse]].
+    bhm_chance_t synscale_chance = argc > 1 ? (bhm_chance_t) strtoul(argv[1], NULL, 0) : BHM_DEFAULT_SYNSCALE_CHANCE;
+    bhm_ticks_count_t target_pulse = argc > 2 ? (bhm_ticks_count_t) strtoul(argv[2], NULL, 0) : BHM_DEFAULT_TARGET_PULSE;
     pr_result_t results[PR_RATIOS_COUNT][PR_SEEDS_COUNT];
     bhm_error_code_t errors[PR_RATIOS_COUNT][PR_SEEDS_COUNT];
 
@@ -224,7 +233,7 @@ int main(int argc, char **argv) {
     #pragma omp parallel for collapse(2) schedule(dynamic)
     for (uint32_t r = 0; r < PR_RATIOS_COUNT; r++) {
         for (uint32_t s = 0; s < PR_SEEDS_COUNT; s++) {
-            errors[r][s] = pr_probe_brain(pr_inhexc_ratios[r], s + 1, &(results[r][s]));
+            errors[r][s] = pr_probe_brain(pr_inhexc_ratios[r], synscale_chance, target_pulse, s + 1, &(results[r][s]));
         }
     }
 
@@ -237,6 +246,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    printf("synscale_chance: 0x%04X, target_pulse: %u\n", synscale_chance, target_pulse);
     printf("Newborn brains, %d seeds each, mean +- standard error. Firing rates and speeds are between 0 and 1.\n", PR_SEEDS_COUNT);
     printf("steering > 0 turns towards the light, < 0 away from it.\n\n");
     printf(" inh%% | activity lit  | activity dark | wheels lit    | steering       | |steering|    | synapses\n");
