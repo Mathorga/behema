@@ -14,6 +14,9 @@
 // Ticks between switches from reward to punishment and back, when reward-modulated plasticity is enabled.
 #define TEST_MODULATION_PERIOD 50
 
+// High enough that homeostatic plasticity changes many synapses, when enabled.
+#define TEST_SYNSCALE_CHANCE 0x8000U
+
 /// @brief Computes the actual sum of the strengths of all active synapses of the given neuron, by reading its masks.
 /// @param neuron The neuron to read.
 /// @return The sum of the strengths of all active synapses.
@@ -55,11 +58,13 @@ static uint32_t count_set_bits(
 /// @param input The input to create, feeding the context.
 /// @param modulated Whether to also enable reward-modulated plasticity, with a modulation switching between max reward and max punishment
 /// every [TEST_MODULATION_PERIOD] ticks.
+/// @param homeostatic Whether to also enable homeostatic plasticity, with the default target pulse.
 /// @return The code for the occurred error, [BHM_ERROR_NONE] if none.
 static bhm_error_code_t run_evolving_context(
     bhm_context2d_t** context,
     bhm_input2d_t** input,
-    bhm_bool_t modulated
+    bhm_bool_t modulated,
+    bhm_bool_t homeostatic
 ) {
     bhm_error_code_t error;
 
@@ -73,6 +78,9 @@ static bhm_error_code_t run_evolving_context(
     (*context)->odd_cortex->synstr_chance = TEST_SYNSTR_CHANCE;
     if (modulated) {
         bhm_ctx2d_set_modstr_chance(*context, TEST_MODSTR_CHANCE);
+    }
+    if (homeostatic) {
+        bhm_ctx2d_set_synscale_chance(*context, TEST_SYNSCALE_CHANCE);
     }
 
     // Input init: a square patch in the center of the cortex.
@@ -123,7 +131,7 @@ int test_syn_count_matches_synac_mask() {
     bhm_context2d_t* context;
     bhm_input2d_t* input;
 
-    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE), BHM_ERROR_NONE);
+    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE, BHM_FALSE), BHM_ERROR_NONE);
 
     bhm_cortex2d_t* cortex = current_cortex(context);
 
@@ -144,7 +152,7 @@ int test_tot_syn_strength_matches_masks() {
     bhm_context2d_t* context;
     bhm_input2d_t* input;
 
-    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE), BHM_ERROR_NONE);
+    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE, BHM_FALSE), BHM_ERROR_NONE);
 
     bhm_cortex2d_t* cortex = current_cortex(context);
 
@@ -172,7 +180,7 @@ int test_syn_count_within_max() {
     bhm_context2d_t* context;
     bhm_input2d_t* input;
 
-    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE), BHM_ERROR_NONE);
+    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE, BHM_FALSE), BHM_ERROR_NONE);
 
     bhm_cortex2d_t* cortex = current_cortex(context);
 
@@ -193,7 +201,7 @@ int test_tot_syn_strength_within_max() {
     bhm_context2d_t* context;
     bhm_input2d_t* input;
 
-    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE), BHM_ERROR_NONE);
+    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_FALSE, BHM_FALSE), BHM_ERROR_NONE);
 
     bhm_cortex2d_t* cortex = current_cortex(context);
 
@@ -214,11 +222,37 @@ int test_modulation_keeps_bookkeeping() {
     bhm_context2d_t* context;
     bhm_input2d_t* input;
 
-    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_TRUE), BHM_ERROR_NONE);
+    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_TRUE, BHM_FALSE), BHM_ERROR_NONE);
 
     bhm_cortex2d_t* cortex = current_cortex(context);
 
     // Same invariants as the tests above, all checked on a run with reward-modulated plasticity enabled.
+    for (bhm_cortex_size_t y = 0; y < cortex->height; y++) {
+        for (bhm_cortex_size_t x = 0; x < cortex->width; x++) {
+            bhm_neuron_t* neuron = &(cortex->neurons[BHM_IDX2D(x, y, cortex->width)]);
+
+            BHM_ASSERT_EQ(neuron->syn_count, count_set_bits(neuron->synac_mask));
+            BHM_ASSERT_EQ(neuron->tot_syn_strength, real_tot_syn_strength(neuron));
+            BHM_ASSERT(neuron->syn_count <= neuron->max_syn_count);
+            BHM_ASSERT(neuron->tot_syn_strength <= cortex->max_tot_strength);
+        }
+    }
+
+    bhm_ctx2d_destroy(context);
+
+    return 0;
+}
+
+int test_homeostasis_keeps_bookkeeping() {
+    bhm_context2d_t* context;
+    bhm_input2d_t* input;
+
+    // Both reward-modulated and homeostatic plasticity are enabled, since they can change the same synapse in the same tick.
+    BHM_ASSERT_EQ(run_evolving_context(&context, &input, BHM_TRUE, BHM_TRUE), BHM_ERROR_NONE);
+
+    bhm_cortex2d_t* cortex = current_cortex(context);
+
+    // Same invariants as the tests above.
     for (bhm_cortex_size_t y = 0; y < cortex->height; y++) {
         for (bhm_cortex_size_t x = 0; x < cortex->width; x++) {
             bhm_neuron_t* neuron = &(cortex->neurons[BHM_IDX2D(x, y, cortex->width)]);

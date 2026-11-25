@@ -488,6 +488,61 @@ __global__ void c2d_tick(
                         }
                     }
                 }
+
+                // Homeostatic plasticity (synaptic scaling): each neuron steers its own activity towards a target, like biological
+                // neurons do by scaling their synapses (Turrigiano et al. 1998). A neuron that fires too much weakens its excitatory
+                // synapses and strengthens its inhibitory ones, one that fires too little does the opposite. This keeps activity from
+                // either flooding the whole cortex (when excitation feeds itself) or dying out.
+                // Only synapses that existed before this tick and were not deleted during it are affected.
+                if (prev_cortex->synscale_chance > 0x00U &&
+                    prev_neuron.pulse != prev_cortex->target_pulse &&
+                    (prev_ac_mask & 0x01U) &&
+                    ((next_neuron->synac_mask >> neighbor_nh_index) & 0x01U)) {
+                    bhm_bool_t too_active = prev_neuron.pulse > prev_cortex->target_pulse ? BHM_TRUE : BHM_FALSE;
+
+                    // Distance from the target, capped to the pulse window's length (the max number of pulses a neuron can record).
+                    bhm_ticks_count_t pulse_error = too_active ? prev_neuron.pulse - prev_cortex->target_pulse :
+                                                                 prev_cortex->target_pulse - prev_neuron.pulse;
+                    if (pulse_error > prev_cortex->pulse_window + 1) pulse_error = prev_cortex->pulse_window + 1;
+
+                    // Chance of change: synscale_chance scaled by the distance from the target (relative to its max), so that
+                    // neurons far from their target change faster, and neurons on target don't change at all.
+                    uint64_t scale_chance = ((uint64_t) prev_cortex->synscale_chance * (uint64_t) pulse_error) /
+                                            ((uint64_t) prev_cortex->pulse_window + 1);
+
+                    // Reuse the upper 16 bits of the current random state, like reward-modulated plasticity, but reversed: the two
+                    // rules then fire on opposite ends of the random range, so they rarely act on the same synapse in the same tick
+                    // (only when their chances add up to more than 100%), and no new random number is needed.
+                    bhm_chance_t scale_random = 0xFFFFU - (rand_state >> 0x10U);
+
+                    // A synapse helps the neuron reach its target if it's excitatory and the neuron fires too little, or if it's
+                    // inhibitory and the neuron fires too much: those are strengthened, the others are weakened.
+                    bhm_bool_t excitatory = (prev_exc_mask & 0x01U) ? BHM_TRUE : BHM_FALSE;
+
+                    if (excitatory != too_active &&
+                        syn_strength < BHM_MAX_SYN_STRENGTH &&
+                        // Use the running total, so that the max holds even when multiple synapses are strengthened in the same tick.
+                        next_neuron->tot_syn_strength < prev_cortex->max_tot_strength &&
+                        // Scaled by the room left below max_tot_strength, like functional plasticity (resource-limited growth).
+                        scale_random < (scale_chance * (uint64_t) (prev_cortex->max_tot_strength - next_neuron->tot_syn_strength)) /
+                                       prev_cortex->max_tot_strength) {
+                        syn_strength++;
+                        next_neuron->synstr_mask_a = (next_neuron->synstr_mask_a & ~(0x01UL << neighbor_nh_index)) | ((syn_strength & 0x01U) << neighbor_nh_index);
+                        next_neuron->synstr_mask_b = (next_neuron->synstr_mask_b & ~(0x01UL << neighbor_nh_index)) | (((syn_strength >> 0x01U) & 0x01U) << neighbor_nh_index);
+                        next_neuron->synstr_mask_c = (next_neuron->synstr_mask_c & ~(0x01UL << neighbor_nh_index)) | (((syn_strength >> 0x02U) & 0x01U) << neighbor_nh_index);
+
+                        next_neuron->tot_syn_strength++;
+                    } else if (excitatory == too_active &&
+                               syn_strength > 0x00U &&
+                               scale_random < scale_chance) {
+                        syn_strength--;
+                        next_neuron->synstr_mask_a = (next_neuron->synstr_mask_a & ~(0x01UL << neighbor_nh_index)) | ((syn_strength & 0x01U) << neighbor_nh_index);
+                        next_neuron->synstr_mask_b = (next_neuron->synstr_mask_b & ~(0x01UL << neighbor_nh_index)) | (((syn_strength >> 0x01U) & 0x01U) << neighbor_nh_index);
+                        next_neuron->synstr_mask_c = (next_neuron->synstr_mask_c & ~(0x01UL << neighbor_nh_index)) | (((syn_strength >> 0x02U) & 0x01U) << neighbor_nh_index);
+
+                        next_neuron->tot_syn_strength--;
+                    }
+                }
             }
         }
 

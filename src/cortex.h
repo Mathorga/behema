@@ -60,6 +60,10 @@ extern "C" {
 // Reward-modulated plasticity is disabled by default, so that cortices behave exactly as before unless explicitly enabled.
 #define BHM_DEFAULT_MODSTR_CHANCE 0x0000U
 #define BHM_DEFAULT_ELIG_WINDOW 0x20U
+// Homeostatic plasticity (synaptic scaling) is disabled by default, so that cortices behave exactly as before unless explicitly enabled.
+#define BHM_DEFAULT_SYNSCALE_CHANCE 0x0000U
+// Target of 8 pulses in the pulse window: with the default window (64 ticks), neurons aim at firing once every 8 ticks.
+#define BHM_DEFAULT_TARGET_PULSE 0x08U
 
 #define BHM_MAX_EVOL_STEP BHM_EVOL_STEP_NEVER
 #define BHM_MAX_PULSE_WINDOW 0xFFU
@@ -73,6 +77,9 @@ extern "C" {
 #define BHM_MAX_MODSTR_CHANCE 0xFFFFU
 // The eligibility window is read from the neurons' pulse masks (64 bits), and coincidences are checked between a bit and the next one.
 #define BHM_MAX_ELIG_WINDOW 0x3FU
+#define BHM_MAX_SYNSCALE_CHANCE 0xFFFFU
+// A neuron can't record more pulses than the bits in its pulse mask (64), which means firing at every tick.
+#define BHM_MAX_TARGET_PULSE 0x40U
 // Max absolute value of the modulation signal applied at each evolution.
 #define BHM_MAX_MODULATION 0xFF
 #define BHM_MAX_MAX_TOT_STRENGTH 0xFFU
@@ -191,6 +198,16 @@ typedef struct {
     // right before its output neuron at most elig_window ticks ago. Eligibility decays linearly with the age of the last such event.
     // Must not exceed BHM_MAX_ELIG_WINDOW.
     bhm_ticks_count_t elig_window;
+    // Chance (out of 0xFFFFU) of homeostatic synapse strengthening or weakening (synaptic scaling), applied to a neuron whose
+    // pulse is as far as possible from target_pulse. Each neuron steers its own activity towards the target: when it fires too much
+    // it weakens its excitatory synapses and strengthens its inhibitory ones, when it fires too little it does the opposite.
+    // 0 disables homeostatic plasticity.
+    //* Mutable.
+    bhm_chance_t synscale_chance;
+    // Target pulse for homeostatic plasticity: the number of pulses in the pulse window each neuron tries to reach.
+    // Must not exceed BHM_MAX_TARGET_PULSE.
+    //* Mutable.
+    bhm_ticks_count_t target_pulse;
 
 
     // Max strength available for a single neuron, meaning the strength of all the synapses coming to each neuron cannot be more than this.
@@ -505,6 +522,43 @@ bhm_error_code_t bhm_crx2d_set_elig_window(
 bhm_error_code_t bhm_ctx2d_set_elig_window(
     bhm_context2d_t* context,
     bhm_ticks_count_t elig_window
+);
+
+/// @brief Sets the synscale chance for the cortex. Synscale chance defines the probability for homeostatic synapse strengthening and weakening
+/// (synaptic scaling), for a neuron whose pulse is as far as possible from the target pulse. Setting it to 0 disables homeostatic plasticity.
+/// @param cortex The cortex to edit.
+/// @param synscale_chance The chance to apply (must be between 0x0000U and 0xFFFFU).
+/// @return The code for the occurred error, [BHM_ERROR_NONE] if none.
+bhm_error_code_t bhm_crx2d_set_synscale_chance(
+    bhm_cortex2d_t* cortex,
+    bhm_chance_t synscale_chance
+);
+
+/// @brief Sets the synscale chance for both cortices of the context. See bhm_crx2d_set_synscale_chance.
+/// @param context The context whose cortices to apply changes to.
+/// @param synscale_chance The chance to apply (must be between 0x0000U and 0xFFFFU).
+/// @return The code for the occurred error, [BHM_ERROR_NONE] if none.
+bhm_error_code_t bhm_ctx2d_set_synscale_chance(
+    bhm_context2d_t* context,
+    bhm_chance_t synscale_chance
+);
+
+/// @brief Sets the target pulse for the cortex: the number of pulses in the pulse window each neuron tries to reach through homeostatic plasticity.
+/// @param cortex The cortex to edit.
+/// @param target_pulse The target to apply (must be between 0 and BHM_MAX_TARGET_PULSE).
+/// @return The code for the occurred error, [BHM_ERROR_NONE] if none.
+bhm_error_code_t bhm_crx2d_set_target_pulse(
+    bhm_cortex2d_t* cortex,
+    bhm_ticks_count_t target_pulse
+);
+
+/// @brief Sets the target pulse for both cortices of the context. See bhm_crx2d_set_target_pulse.
+/// @param context The context whose cortices to apply changes to.
+/// @param target_pulse The target to apply (must be between 0 and BHM_MAX_TARGET_PULSE).
+/// @return The code for the occurred error, [BHM_ERROR_NONE] if none.
+bhm_error_code_t bhm_ctx2d_set_target_pulse(
+    bhm_context2d_t* context,
+    bhm_ticks_count_t target_pulse
 );
 
 /// @brief Sets the maximum number of (input) synapses for the neurons of the cortex.

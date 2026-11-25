@@ -68,6 +68,10 @@ int test_tot_syn_strength_within_max();
 /// @return 0 if the test passed, 1 otherwise.
 int test_modulation_keeps_bookkeeping();
 
+/// @brief Checks all the bookkeeping invariants above on a run with both reward-modulated and homeostatic plasticity enabled.
+/// @return 0 if the test passed, 1 otherwise.
+int test_homeostasis_keeps_bookkeeping();
+
 
 // ##########################################
 // Reward-modulated plasticity tests.
@@ -89,6 +93,27 @@ int test_modulation_ignores_non_eligible_synapses();
 /// @brief Checks that bhm_ctx2d_add_modulation sums and clamps values, and that the modulation is reset after an evolution.
 /// @return 0 if the test passed, 1 otherwise.
 int test_modulation_add_clamps();
+
+
+// ##########################################
+// Homeostatic plasticity tests.
+// ##########################################
+
+/// @brief Checks that a neuron firing above its target weakens its excitatory synapses and strengthens its inhibitory ones.
+/// @return 0 if the test passed, 1 otherwise.
+int test_homeostasis_calms_active_neuron();
+
+/// @brief Checks that a neuron firing below its target strengthens its excitatory synapses and weakens its inhibitory ones.
+/// @return 0 if the test passed, 1 otherwise.
+int test_homeostasis_excites_quiet_neuron();
+
+/// @brief Checks that synapses are left unchanged when the neuron is on target, and when homeostatic plasticity is disabled.
+/// @return 0 if the test passed, 1 otherwise.
+int test_homeostasis_ignores_neuron_on_target();
+
+/// @brief Checks that the synscale chance and target pulse setters reject out of range values and edit both cortices.
+/// @return 0 if the test passed, 1 otherwise.
+int test_homeostasis_setters_check_ranges();
 
 
 // ##########################################

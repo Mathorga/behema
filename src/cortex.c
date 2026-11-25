@@ -112,6 +112,8 @@ bhm_error_code_t bhm_crx2d_init(
     cortex->synstr_chance = BHM_DEFAULT_SYNSTR_CHANCE;
     cortex->modstr_chance = BHM_DEFAULT_MODSTR_CHANCE;
     cortex->elig_window = BHM_DEFAULT_ELIG_WINDOW;
+    cortex->synscale_chance = BHM_DEFAULT_SYNSCALE_CHANCE;
+    cortex->target_pulse = BHM_DEFAULT_TARGET_PULSE;
     cortex->max_tot_strength = BHM_DEFAULT_MAX_TOT_STRENGTH;
     cortex->max_syn_count = BHM_DEFAULT_MAX_TOUCH * BHM_NH_COUNT_2D(BHM_NH_DIAM_2D(nh_radius));
     cortex->inhexc_range = BHM_DEFAULT_INHEXC_RANGE;
@@ -188,6 +190,8 @@ bhm_error_code_t bhm_crx2d_rand_init(
     // so that all the other random values stay the same as before it was introduced.
     cortex->modstr_chance = BHM_DEFAULT_MODSTR_CHANCE;
     cortex->elig_window = BHM_DEFAULT_ELIG_WINDOW;
+    cortex->synscale_chance = BHM_DEFAULT_SYNSCALE_CHANCE;
+    cortex->target_pulse = BHM_DEFAULT_TARGET_PULSE;
     cortex->rand_state = bhm_xorshf32(cortex->rand_state);
     cortex->max_tot_strength = cortex->rand_state % BHM_MAX_MAX_TOT_STRENGTH;
     cortex->rand_state = bhm_xorshf32(cortex->rand_state);
@@ -363,6 +367,8 @@ bhm_error_code_t bhm_crx2d_copy(
     to->synstr_chance = from->synstr_chance;
     to->modstr_chance = from->modstr_chance;
     to->elig_window = from->elig_window;
+    to->synscale_chance = from->synscale_chance;
+    to->target_pulse = from->target_pulse;
     to->max_tot_strength = from->max_tot_strength;
     to->max_syn_count = from->max_syn_count;
     to->inhexc_range = from->inhexc_range;
@@ -595,6 +601,58 @@ bhm_error_code_t bhm_ctx2d_set_elig_window(
     return BHM_ERROR_NONE;
 }
 
+bhm_error_code_t bhm_crx2d_set_synscale_chance(
+    bhm_cortex2d_t* cortex,
+    bhm_chance_t synscale_chance
+) {
+    // Chances are compared with 16-bit random numbers, so higher values would make no difference.
+    if (synscale_chance > BHM_MAX_SYNSCALE_CHANCE) return BHM_ERROR_SIZE_WRONG;
+
+    cortex->synscale_chance = synscale_chance;
+
+    return BHM_ERROR_NONE;
+}
+
+bhm_error_code_t bhm_ctx2d_set_synscale_chance(
+    bhm_context2d_t* context,
+    bhm_chance_t synscale_chance
+) {
+    bhm_error_code_t error;
+
+    error = bhm_crx2d_set_synscale_chance(context->even_cortex, synscale_chance);
+    if (error != BHM_ERROR_NONE) return error;
+    error = bhm_crx2d_set_synscale_chance(context->odd_cortex, synscale_chance);
+    if (error != BHM_ERROR_NONE) return error;
+
+    return BHM_ERROR_NONE;
+}
+
+bhm_error_code_t bhm_crx2d_set_target_pulse(
+    bhm_cortex2d_t* cortex,
+    bhm_ticks_count_t target_pulse
+) {
+    // Neurons can't record more pulses than the bits in their pulse mask.
+    if (target_pulse > BHM_MAX_TARGET_PULSE) return BHM_ERROR_SIZE_WRONG;
+
+    cortex->target_pulse = target_pulse;
+
+    return BHM_ERROR_NONE;
+}
+
+bhm_error_code_t bhm_ctx2d_set_target_pulse(
+    bhm_context2d_t* context,
+    bhm_ticks_count_t target_pulse
+) {
+    bhm_error_code_t error;
+
+    error = bhm_crx2d_set_target_pulse(context->even_cortex, target_pulse);
+    if (error != BHM_ERROR_NONE) return error;
+    error = bhm_crx2d_set_target_pulse(context->odd_cortex, target_pulse);
+    if (error != BHM_ERROR_NONE) return error;
+
+    return BHM_ERROR_NONE;
+}
+
 bhm_error_code_t bhm_crx2d_set_max_syn_count(
     bhm_cortex2d_t* cortex,
     bhm_syn_count_t syn_count
@@ -788,6 +846,18 @@ bhm_error_code_t bhm_crx2d_mutate(
     cortex->rand_state = bhm_xorshf32(cortex->rand_state);
     if ((cortex->rand_state & 0xFFFFU) < mut_chance) {
         cortex->elig_window = bhm_mutate_value(cortex->elig_window, 0x01U, BHM_MAX_ELIG_WINDOW, cortex->rand_state);
+    }
+
+    // Mutate synscale chance.
+    cortex->rand_state = bhm_xorshf32(cortex->rand_state);
+    if ((cortex->rand_state & 0xFFFFU) < mut_chance) {
+        cortex->synscale_chance = bhm_mutate_value(cortex->synscale_chance, 0x00U, BHM_MAX_SYNSCALE_CHANCE, cortex->rand_state);
+    }
+
+    // Mutate target pulse.
+    cortex->rand_state = bhm_xorshf32(cortex->rand_state);
+    if ((cortex->rand_state & 0xFFFFU) < mut_chance) {
+        cortex->target_pulse = bhm_mutate_value(cortex->target_pulse, 0x00U, BHM_MAX_TARGET_PULSE, cortex->rand_state);
     }
 
     // Mutate max tot strength.

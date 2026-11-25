@@ -300,6 +300,18 @@ bhm_error_code_t p2d_breed(bhm_population2d_t* population, bhm_cortex2d_t** chil
     error = bhm_crx2d_set_elig_window(*child, parents[winner_parent_index].elig_window);
     if (error != BHM_ERROR_NONE) return error;
 
+    // Pick synscale chance from a random parent.
+    population->rand_state = bhm_xorshf32(population->rand_state);
+    winner_parent_index = population->rand_state % population->parents_count;
+    error = bhm_crx2d_set_synscale_chance(*child, parents[winner_parent_index].synscale_chance);
+    if (error != BHM_ERROR_NONE) return error;
+
+    // Pick target pulse from a random parent.
+    population->rand_state = bhm_xorshf32(population->rand_state);
+    winner_parent_index = population->rand_state % population->parents_count;
+    error = bhm_crx2d_set_target_pulse(*child, parents[winner_parent_index].target_pulse);
+    if (error != BHM_ERROR_NONE) return error;
+
     // Pick max tot strength from a random parent.
     population->rand_state = bhm_xorshf32(population->rand_state);
     winner_parent_index = population->rand_state % population->parents_count;

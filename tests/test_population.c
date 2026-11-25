@@ -47,6 +47,8 @@ int test_mutation_happens_and_stays_in_range() {
         BHM_ASSERT(cortex->syngen_chance <= BHM_MAX_SYNGEN_CHANCE);
         BHM_ASSERT(cortex->synstr_chance <= BHM_MAX_SYNSTR_CHANCE);
         BHM_ASSERT(cortex->modstr_chance <= BHM_MAX_MODSTR_CHANCE);
+        BHM_ASSERT(cortex->synscale_chance <= BHM_MAX_SYNSCALE_CHANCE);
+        BHM_ASSERT(cortex->target_pulse <= BHM_MAX_TARGET_PULSE);
         BHM_ASSERT(cortex->max_tot_strength >= 0x01U);
         BHM_ASSERT(cortex->max_syn_count <= BHM_NH_COUNT_2D(BHM_NH_DIAM_2D(cortex->nh_radius)));
         BHM_ASSERT(cortex->neurons[0].max_syn_count <= sizeof(bhm_nh_mask_t) * 8);
@@ -81,6 +83,8 @@ int test_breed_inherits_from_parents() {
         cortex->syngen_chance = 0x0100U * (i + 1);
         cortex->modstr_chance = 0x0200U * (i + 1);
         cortex->elig_window = 0x04U * (i + 1);
+        cortex->synscale_chance = 0x0300U * (i + 1);
+        cortex->target_pulse = 0x05U * (i + 1);
         cortex->max_tot_strength = 0x10U + i;
         BHM_ASSERT_EQ(bhm_crx2d_set_max_syn_count(cortex, 0x02U + i), BHM_ERROR_NONE);
     }
@@ -96,6 +100,8 @@ int test_breed_inherits_from_parents() {
         // Each property comes from one of the two selected parents.
         BHM_ASSERT(child->modstr_chance == 0x0600U || child->modstr_chance == 0x0800U);
         BHM_ASSERT(child->elig_window == 0x0CU || child->elig_window == 0x10U);
+        BHM_ASSERT(child->synscale_chance == 0x0900U || child->synscale_chance == 0x0C00U);
+        BHM_ASSERT(child->target_pulse == 0x0FU || child->target_pulse == 0x14U);
         BHM_ASSERT(child->max_tot_strength == 0x12U || child->max_tot_strength == 0x13U);
 
         // max_syn_count comes from a parent's max_syn_count (it used to come from max_tot_strength), and reaches the neurons.
