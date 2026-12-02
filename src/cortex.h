@@ -524,6 +524,17 @@ bhm_error_code_t bhm_ctx2d_set_elig_window(
     bhm_ticks_count_t elig_window
 );
 
+/// @brief Sets the random state of the cortex, and derives the random states of all its neurons from it.
+/// Cortices with different random states then also behave differently at the neuron level: they grow different synapses and their
+/// neurons mutate differently. Setting cortex->rand_state directly only affects the cortex itself.
+/// @param cortex The cortex to edit.
+/// @param rand_state The random state to apply. 0 is replaced by BHM_RAND_OFFSET, since xorshift would only produce 0s from it.
+/// @return The code for the occurred error, [BHM_ERROR_NONE] if none.
+bhm_error_code_t bhm_crx2d_set_rand_state(
+    bhm_cortex2d_t* cortex,
+    bhm_rand_state_t rand_state
+);
+
 /// @brief Sets the synscale chance for the cortex. Synscale chance defines the probability for homeostatic synapse strengthening and weakening
 /// (synaptic scaling), for a neuron whose pulse is as far as possible from the target pulse. Setting it to 0 disables homeostatic plasticity.
 /// @param cortex The cortex to edit.

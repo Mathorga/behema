@@ -26,6 +26,7 @@ int main(int argc, char **argv) {
         {"mutation happens and stays in range", test_mutation_happens_and_stays_in_range},
         {"breed inherits from the right parents' fields", test_breed_inherits_from_parents},
         {"set max syn count reaches neurons", test_set_max_syn_count_reaches_neurons},
+        {"neurons differ between cortices", test_neurons_differ_between_cortices},
     };
     uint32_t tests_count = sizeof(tests) / sizeof(bhm_test_t);
     uint32_t failed_count = 0;

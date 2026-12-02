@@ -131,3 +131,33 @@ int test_set_max_syn_count_reaches_neurons() {
 
     return 0;
 }
+
+int test_neurons_differ_between_cortices() {
+    bhm_population2d_t* population;
+    BHM_ASSERT_EQ(p2d_init(&population, 2, 1, 0x8000U, eval_syngen), BHM_ERROR_NONE);
+    BHM_ASSERT_EQ(p2d_populate(population, 8, 8, 2), BHM_ERROR_NONE);
+
+    bhm_cortex2d_t* first = &(population->cortices[0]);
+    bhm_cortex2d_t* second = &(population->cortices[1]);
+
+    // Neurons in the first row and column used to share the same random state.
+    BHM_ASSERT(first->neurons[BHM_IDX2D(0, 0, first->width)].rand_state != first->neurons[BHM_IDX2D(1, 0, first->width)].rand_state);
+    BHM_ASSERT(first->neurons[BHM_IDX2D(0, 0, first->width)].rand_state != first->neurons[BHM_IDX2D(0, 1, first->width)].rand_state);
+
+    // The same neuron in two different cortices used to have the same random state.
+    BHM_ASSERT(first->neurons[0].rand_state != second->neurons[0].rand_state);
+
+    // So their per-neuron genes used to mutate identically: now they diverge.
+    for (uint32_t i = 0; i < 10; i++) {
+        BHM_ASSERT_EQ(p2d_mutate(population, BHM_FALSE), BHM_ERROR_NONE);
+    }
+    uint32_t different_count = 0;
+    for (bhm_cortex_size_t i = 0; i < first->width * first->height; i++) {
+        if (first->neurons[i].inhexc_ratio != second->neurons[i].inhexc_ratio) different_count++;
+    }
+    BHM_ASSERT(different_count > 0);
+
+    p2d_destroy(population);
+
+    return 0;
+}

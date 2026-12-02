@@ -270,6 +270,13 @@ static bhm_error_code_t pt_fitness(
 #define PT_GENERATIONS_COUNT 40
 // Rounds of mutation applied to the initial population, so that it starts with some diversity.
 #define PT_INITIAL_MUTATIONS 8
+// Homeostatic plasticity in the initial population: both values are then free to evolve. Can be overridden at compile time.
+#ifndef PT_SYNSCALE_CHANCE
+#define PT_SYNSCALE_CHANCE 0x0000U
+#endif
+#ifndef PT_TARGET_PULSE
+#define PT_TARGET_PULSE BHM_DEFAULT_TARGET_PULSE
+#endif
 
 static double pt_percent(bhm_cortex_fitness_t fitness) {
     return 100.0 * fitness / 0xFFFFU;
@@ -300,14 +307,17 @@ int main(int argc, char **argv) {
     for (bhm_population_size_t i = 0; i < population->size; i++) {
         // Proportional mapping, so that firing rates grow roughly linearly with light intensity.
         bhm_crx2d_set_pulse_mapping(&(population->cortices[i]), BHM_PULSE_MAPPING_FPROP);
+        bhm_crx2d_set_synscale_chance(&(population->cortices[i]), PT_SYNSCALE_CHANCE);
+        bhm_crx2d_set_target_pulse(&(population->cortices[i]), PT_TARGET_PULSE);
     }
     for (uint32_t i = 0; i < PT_INITIAL_MUTATIONS; i++) {
         p2d_mutate(population, BHM_FALSE);
     }
 
     // Evolve.
-    printf(" gen |  best |  mean | best's syngen synstr threshold pulse_w max_syn max_str\n");
-    printf("-----+-------+-------+----------------------------------------------------\n");
+    printf("Cortex: %dx%d, radius %d\n\n", PT_CORTEX_WIDTH, PT_CORTEX_HEIGHT, PT_NH_RADIUS);
+    printf(" gen |  best |  mean | best's syngen synstr threshold pulse_w max_syn max_str synscale target inh%%\n");
+    printf("-----+-------+-------+-----------------------------------------------------------------------\n");
     for (uint32_t generation = 0; generation < PT_GENERATIONS_COUNT; generation++) {
         error = p2d_evaluate(population);
         if (error != BHM_ERROR_NONE) {
@@ -322,7 +332,14 @@ int main(int argc, char **argv) {
             fitness_sum += population->cortices_fitness[i];
         }
         bhm_cortex2d_t* best_cortex = &(population->cortices[best]);
-        printf(" %3u | %4.1f%% | %4.1f%% |   %6u %6u %9d %7u %7u %7u\n",
+
+        // Inhibitory ratios are per neuron, so the mean is shown.
+        double inhexc_sum = 0.0;
+        for (bhm_cortex_size_t i = 0; i < best_cortex->width * best_cortex->height; i++) {
+            inhexc_sum += best_cortex->neurons[i].inhexc_ratio;
+        }
+
+        printf(" %3u | %4.1f%% | %4.1f%% |   %6u %6u %9d %7u %7u %7u %8u %6u %4.1f\n",
             generation,
             pt_percent(population->cortices_fitness[best]),
             100.0 * fitness_sum / population->size / 0xFFFFU,
@@ -331,7 +348,10 @@ int main(int argc, char **argv) {
             best_cortex->fire_threshold,
             best_cortex->pulse_window,
             best_cortex->max_syn_count,
-            best_cortex->max_tot_strength);
+            best_cortex->max_tot_strength,
+            best_cortex->synscale_chance,
+            best_cortex->target_pulse,
+            100.0 * inhexc_sum / (best_cortex->width * best_cortex->height) / best_cortex->inhexc_range);
         fflush(stdout);
 
         // The last generation is only evaluated, so that its best individual can be inspected below.

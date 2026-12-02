@@ -26,7 +26,10 @@ Copyright (C) 2026 Luka Micheletti
 #include "behema.h"
 
 // Input and output patches, see the layout in the header.
+// The width can be overridden at compile time (-DPT_CORTEX_WIDTH=...) to try different distances between sensors and wheels.
+#ifndef PT_CORTEX_WIDTH
 #define PT_CORTEX_WIDTH 20
+#endif
 #define PT_CORTEX_HEIGHT 12
 #define PT_NH_RADIUS 2
 #define PT_PATCH_SIZE 4

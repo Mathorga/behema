@@ -81,6 +81,24 @@ bhm_error_code_t bhm_crx2d_alloc(
     return BHM_ERROR_NONE;
 }
 
+/// @brief Computes the starting random state of a neuron from its cortex' random state and its index in the cortex.
+/// Every neuron gets a different state, and cortices with different random states get different states for all their neurons.
+static bhm_rand_state_t bhm_neuron_seed(
+    bhm_rand_state_t cortex_rand_state,
+    bhm_cortex_size_t neuron_index
+) {
+    // Spread neurons apart by a different offset each, then mix with a few xorshift rounds, so that nearby neurons
+    // (and nearby cortex states) don't end up with similar sequences.
+    bhm_rand_state_t state = cortex_rand_state + BHM_RAND_OFFSET * (neuron_index + 1);
+
+    // 0 is a fixed point of xorshift (it would only ever produce 0s), while any other state never reaches 0.
+    if (state == 0x00U) state = BHM_RAND_OFFSET;
+
+    for (uint32_t i = 0; i < 3; i++) state = bhm_xorshf32(state);
+
+    return state;
+}
+
 bhm_error_code_t bhm_crx2d_init(
     bhm_cortex2d_t* cortex,
     bhm_cortex_size_t width,
@@ -136,9 +154,9 @@ bhm_error_code_t bhm_crx2d_init(
             neuron->synstr_mask_b = 0x00U;
             neuron->synstr_mask_c = 0x00U;
 
-            // The starting random state should be different for each neuron, otherwise repeting patterns occur.
-            // Also the starting state should never be 0, so an arbitrary integer is added to every state.
-            neuron->rand_state = BHM_RAND_OFFSET + x * y;
+            // The starting random state should be different for each neuron (otherwise repeating patterns occur) and should depend
+            // on the cortex' random state (otherwise all cortices would share the same neurons' states).
+            neuron->rand_state = bhm_neuron_seed(cortex->rand_state, BHM_IDX2D(x, y, cortex->width));
             neuron->pulse_mask = 0x00U;
             neuron->pulse = 0x00U;
             neuron->value = BHM_DEFAULT_STARTING_VALUE;
@@ -221,9 +239,9 @@ bhm_error_code_t bhm_crx2d_rand_init(
             neuron->synstr_mask_b = 0x00U;
             neuron->synstr_mask_c = 0x00U;
 
-            // The starting random state should be different for each neuron, otherwise repeting patterns occur.
-            // Also the starting state should never be 0, so an arbitrary integer is added to every state.
-            neuron->rand_state = BHM_RAND_OFFSET + x * y;
+            // The starting random state should be different for each neuron (otherwise repeating patterns occur) and should depend
+            // on the cortex' random state (otherwise all cortices would share the same neurons' states).
+            neuron->rand_state = bhm_neuron_seed(cortex->rand_state, BHM_IDX2D(x, y, cortex->width));
             neuron->pulse_mask = 0x00U;
             neuron->pulse = 0x00U;
             neuron->value = BHM_DEFAULT_STARTING_VALUE;
@@ -597,6 +615,20 @@ bhm_error_code_t bhm_ctx2d_set_elig_window(
     if (error != BHM_ERROR_NONE) return error;
     error = bhm_crx2d_set_elig_window(context->odd_cortex, elig_window);
     if (error != BHM_ERROR_NONE) return error;
+
+    return BHM_ERROR_NONE;
+}
+
+bhm_error_code_t bhm_crx2d_set_rand_state(
+    bhm_cortex2d_t* cortex,
+    bhm_rand_state_t rand_state
+) {
+    // 0 is a fixed point of xorshift (it would only ever produce 0s).
+    cortex->rand_state = rand_state == 0x00U ? BHM_RAND_OFFSET : rand_state;
+
+    for (bhm_cortex_size_t i = 0; i < cortex->width * cortex->height; i++) {
+        cortex->neurons[i].rand_state = bhm_neuron_seed(cortex->rand_state, i);
+    }
 
     return BHM_ERROR_NONE;
 }

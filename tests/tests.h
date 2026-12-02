@@ -136,4 +136,9 @@ int test_breed_inherits_from_parents();
 /// @return 0 if the test passed, 1 otherwise.
 int test_set_max_syn_count_reaches_neurons();
 
+/// @brief Checks that neurons get different random states, both inside a cortex and across a population's cortices, so that
+/// per-neuron genes mutate differently in each cortex.
+/// @return 0 if the test passed, 1 otherwise.
+int test_neurons_differ_between_cortices();
+
 #endif

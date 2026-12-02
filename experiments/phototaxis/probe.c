@@ -23,7 +23,10 @@ measures:
 The experiment is repeated with different random seeds (each one gives a different brain) and with different ratios of
 inhibitory synapses. Results are means over seeds, with their standard error.
 
-Homeostatic plasticity can be enabled from the command line: probe [synscale_chance [target_pulse]]. By default it's disabled.
+Homeostatic plasticity can be enabled and the cortex' geometry changed from the command line:
+    probe [synscale_chance [target_pulse [width [nh_radius]]]]
+By default homeostatic plasticity is disabled and the geometry is the phototaxis experiment's one. The input and output
+patches always stay at the cortex' left and right edges, so the width sets the distance between sensors and wheels.
 
 Copyright (C) 2026 Luka Micheletti
 *****************************************************************
@@ -50,7 +53,8 @@ Copyright (C) 2026 Luka Micheletti
 #define PR_SEEDS_COUNT 16
 // Width of each group of columns in the side signal profile.
 #define PR_PROFILE_GROUP 4
-#define PR_PROFILE_GROUPS_COUNT (PT_CORTEX_WIDTH / PR_PROFILE_GROUP)
+// Max number of groups, which limits the cortex' width to PR_MAX_PROFILE_GROUPS * PR_PROFILE_GROUP.
+#define PR_MAX_PROFILE_GROUPS 8
 
 // Block types, in the order they are presented.
 #define PR_BLOCK_LEFT 0
@@ -68,23 +72,8 @@ typedef struct {
     double wheels_lit;
     double steering;
     double syn_count;
-    double side_signal[PR_PROFILE_GROUPS_COUNT];
+    double side_signal[PR_MAX_PROFILE_GROUPS];
 } pr_result_t;
-
-/// @brief Gives each neuron of the cortex a random state depending on the given seed, so that each seed grows a different brain.
-static void pr_seed_cortex(
-    bhm_cortex2d_t* cortex,
-    uint32_t seed
-) {
-    for (bhm_cortex_size_t i = 0; i < cortex->width * cortex->height; i++) {
-        bhm_rand_state_t state = BHM_RAND_OFFSET + i + seed * 0x10000U;
-
-        // A few xorshift rounds spread nearby states apart. The state is never 0, since it starts from a nonzero value.
-        for (uint32_t r = 0; r < 4; r++) state = bhm_xorshf32(state);
-
-        cortex->neurons[i].rand_state = state;
-    }
-}
 
 /// @brief Returns the last written cortex of the given context.
 static bhm_cortex2d_t* pr_last_cortex(
@@ -118,6 +107,8 @@ static bhm_error_code_t pr_probe_brain(
     bhm_chance_t inhexc_ratio,
     bhm_chance_t synscale_chance,
     bhm_ticks_count_t target_pulse,
+    bhm_cortex_size_t width,
+    bhm_nh_radius_t nh_radius,
     uint32_t seed,
     pr_result_t* result
 ) {
@@ -125,13 +116,14 @@ static bhm_error_code_t pr_probe_brain(
 
     // The same genome the phototaxis experiment starts evolution from.
     bhm_cortex2d_t genome;
-    error = bhm_crx2d_init(&genome, PT_CORTEX_WIDTH, PT_CORTEX_HEIGHT, PT_NH_RADIUS);
+    error = bhm_crx2d_init(&genome, width, PT_CORTEX_HEIGHT, nh_radius);
     if (error != BHM_ERROR_NONE) return error;
     bhm_crx2d_set_pulse_mapping(&genome, BHM_PULSE_MAPPING_FPROP);
     bhm_crx2d_set_inhexc_ratio(&genome, inhexc_ratio);
     bhm_crx2d_set_synscale_chance(&genome, synscale_chance);
     bhm_crx2d_set_target_pulse(&genome, target_pulse);
-    pr_seed_cortex(&genome, seed);
+    // Each seed grows a different brain.
+    bhm_crx2d_set_rand_state(&genome, seed);
 
     pt_brain_t brain;
     error = pt_brain_create(&brain, &genome);
@@ -142,7 +134,9 @@ static bhm_error_code_t pr_probe_brain(
     double activity[PR_BLOCK_TYPES_COUNT] = {0.0};
     double wheels[PR_BLOCK_TYPES_COUNT] = {0.0};
     double turn[PR_BLOCK_TYPES_COUNT] = {0.0};
-    double top_minus_bottom[PR_BLOCK_TYPES_COUNT][PR_PROFILE_GROUPS_COUNT] = {{0.0}};
+    double top_minus_bottom[PR_BLOCK_TYPES_COUNT][PR_MAX_PROFILE_GROUPS] = {{0.0}};
+    // The last group may be narrower than the others, if the width is not a multiple of the group's.
+    uint32_t groups_count = (width + PR_PROFILE_GROUP - 1) / PR_PROFILE_GROUP;
     uint32_t samples[PR_BLOCK_TYPES_COUNT] = {0};
 
     for (uint32_t step = 0; step < PR_STEPS_COUNT; step++) {
@@ -158,10 +152,12 @@ static bhm_error_code_t pr_probe_brain(
         if (step >= PR_DEVELOPMENT_STEPS && step % PR_BLOCK_STEPS >= PR_BLOCK_STEPS - PR_MEASURED_STEPS) {
             bhm_cortex2d_t* cortex = pr_last_cortex(brain.context);
             activity[block_type] += pr_area_activity(cortex, 0, 0, cortex->width, cortex->height);
-            for (uint32_t g = 0; g < PR_PROFILE_GROUPS_COUNT; g++) {
+            for (uint32_t g = 0; g < groups_count; g++) {
+                bhm_cortex_size_t x0 = g * PR_PROFILE_GROUP;
+                bhm_cortex_size_t x1 = x0 + PR_PROFILE_GROUP < width ? x0 + PR_PROFILE_GROUP : width;
                 top_minus_bottom[block_type][g] +=
-                    pr_area_activity(cortex, g * PR_PROFILE_GROUP, 0, (g + 1) * PR_PROFILE_GROUP, cortex->height / 2) -
-                    pr_area_activity(cortex, g * PR_PROFILE_GROUP, cortex->height / 2, (g + 1) * PR_PROFILE_GROUP, cortex->height);
+                    pr_area_activity(cortex, x0, 0, x1, cortex->height / 2) -
+                    pr_area_activity(cortex, x0, cortex->height / 2, x1, cortex->height);
             }
             wheels[block_type] += (left_speed + right_speed) / 2.0;
             // Positive when turning left (counterclockwise), see pt_move_robot.
@@ -174,7 +170,7 @@ static bhm_error_code_t pr_probe_brain(
         activity[b] /= samples[b];
         wheels[b] /= samples[b];
         turn[b] /= samples[b];
-        for (uint32_t g = 0; g < PR_PROFILE_GROUPS_COUNT; g++) top_minus_bottom[b][g] /= samples[b];
+        for (uint32_t g = 0; g < groups_count; g++) top_minus_bottom[b][g] /= samples[b];
     }
 
     result->activity_lit = (activity[PR_BLOCK_LEFT] + activity[PR_BLOCK_RIGHT]) / 2.0;
@@ -182,7 +178,7 @@ static bhm_error_code_t pr_probe_brain(
     result->wheels_lit = (wheels[PR_BLOCK_LEFT] + wheels[PR_BLOCK_RIGHT]) / 2.0;
     // Turning left with light on the left and right with light on the right is turning towards the light.
     result->steering = turn[PR_BLOCK_LEFT] - turn[PR_BLOCK_RIGHT];
-    for (uint32_t g = 0; g < PR_PROFILE_GROUPS_COUNT; g++) {
+    for (uint32_t g = 0; g < groups_count; g++) {
         result->side_signal[g] = top_minus_bottom[PR_BLOCK_LEFT][g] - top_minus_bottom[PR_BLOCK_RIGHT][g];
     }
 
@@ -226,6 +222,15 @@ int main(int argc, char **argv) {
     // Homeostatic plasticity parameters, from the command line: probe [synscale_chance [target_pulse]].
     bhm_chance_t synscale_chance = argc > 1 ? (bhm_chance_t) strtoul(argv[1], NULL, 0) : BHM_DEFAULT_SYNSCALE_CHANCE;
     bhm_ticks_count_t target_pulse = argc > 2 ? (bhm_ticks_count_t) strtoul(argv[2], NULL, 0) : BHM_DEFAULT_TARGET_PULSE;
+    bhm_cortex_size_t width = argc > 3 ? (bhm_cortex_size_t) strtol(argv[3], NULL, 0) : PT_CORTEX_WIDTH;
+    bhm_nh_radius_t nh_radius = argc > 4 ? (bhm_nh_radius_t) strtol(argv[4], NULL, 0) : PT_NH_RADIUS;
+
+    // Both patches must fit side by side, and the side signal profile must fit its array.
+    if (width < 2 * (PT_PATCH_MARGIN + PT_PATCH_SIZE) || width > PR_MAX_PROFILE_GROUPS * PR_PROFILE_GROUP) {
+        printf("There was an error with the width: it must be between %d and %d\n", 2 * (PT_PATCH_MARGIN + PT_PATCH_SIZE), PR_MAX_PROFILE_GROUPS * PR_PROFILE_GROUP);
+        return 1;
+    }
+    uint32_t groups_count = (width + PR_PROFILE_GROUP - 1) / PR_PROFILE_GROUP;
     pr_result_t results[PR_RATIOS_COUNT][PR_SEEDS_COUNT];
     bhm_error_code_t errors[PR_RATIOS_COUNT][PR_SEEDS_COUNT];
 
@@ -233,7 +238,7 @@ int main(int argc, char **argv) {
     #pragma omp parallel for collapse(2) schedule(dynamic)
     for (uint32_t r = 0; r < PR_RATIOS_COUNT; r++) {
         for (uint32_t s = 0; s < PR_SEEDS_COUNT; s++) {
-            errors[r][s] = pr_probe_brain(pr_inhexc_ratios[r], synscale_chance, target_pulse, s + 1, &(results[r][s]));
+            errors[r][s] = pr_probe_brain(pr_inhexc_ratios[r], synscale_chance, target_pulse, width, nh_radius, s + 1, &(results[r][s]));
         }
     }
 
@@ -246,7 +251,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    printf("synscale_chance: 0x%04X, target_pulse: %u\n", synscale_chance, target_pulse);
+    printf("synscale_chance: 0x%04X, target_pulse: %u, width: %d, nh_radius: %d\n", synscale_chance, target_pulse, width, nh_radius);
     printf("Newborn brains, %d seeds each, mean +- standard error. Firing rates and speeds are between 0 and 1.\n", PR_SEEDS_COUNT);
     printf("steering > 0 turns towards the light, < 0 away from it.\n\n");
     printf(" inh%% | activity lit  | activity dark | wheels lit    | steering       | |steering|    | synapses\n");
@@ -280,13 +285,13 @@ int main(int argc, char **argv) {
 
     printf("\nSide signal by columns, from the sensors (left) to the wheels (right), mean over seeds:\n\n");
     printf(" inh%% |");
-    for (uint32_t g = 0; g < PR_PROFILE_GROUPS_COUNT; g++) printf("  x %2u-%-2u |", g * PR_PROFILE_GROUP, (g + 1) * PR_PROFILE_GROUP - 1);
+    for (uint32_t g = 0; g < groups_count; g++) printf("  x %2u-%-2u |", g * PR_PROFILE_GROUP, (g + 1) * PR_PROFILE_GROUP < width ? (g + 1) * PR_PROFILE_GROUP - 1 : width - 1);
     printf("\n------+");
-    for (uint32_t g = 0; g < PR_PROFILE_GROUPS_COUNT; g++) printf("----------+");
+    for (uint32_t g = 0; g < groups_count; g++) printf("----------+");
     printf("\n");
     for (uint32_t r = 0; r < PR_RATIOS_COUNT; r++) {
         printf(" %4u |", pr_inhexc_ratios[r]);
-        for (uint32_t g = 0; g < PR_PROFILE_GROUPS_COUNT; g++) {
+        for (uint32_t g = 0; g < groups_count; g++) {
             double sum = 0.0;
             for (uint32_t s = 0; s < PR_SEEDS_COUNT; s++) sum += results[r][s].side_signal[g];
             printf("  %+.3f  |", sum / PR_SEEDS_COUNT);

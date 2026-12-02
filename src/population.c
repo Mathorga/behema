@@ -83,7 +83,9 @@ bhm_error_code_t p2d_populate(
             return error;
         }
 
-        population->cortices[i].rand_state = population->rand_state + BHM_RAND_OFFSET * i;
+        // Each cortex gets a different random state, and so do its neurons: otherwise all cortices would grow and mutate their neurons identically.
+        error = bhm_crx2d_set_rand_state(&(population->cortices[i]), population->rand_state + BHM_RAND_OFFSET * i);
+        if (error != BHM_ERROR_NONE) return error;
     }
 
     return BHM_ERROR_NONE;
@@ -392,7 +394,9 @@ bhm_error_code_t p2d_crossover(
         error = p2d_breed(population, &child);
         if (error != BHM_ERROR_NONE) return error;
 
-        child->rand_state = population->rand_state + BHM_RAND_OFFSET * i;
+        // Each child gets a different random state, and so do its neurons: otherwise all children would grow and mutate their neurons identically.
+        error = bhm_crx2d_set_rand_state(child, population->rand_state + BHM_RAND_OFFSET * i);
+        if (error != BHM_ERROR_NONE) return error;
 
         // Mutate the newborn if so specified.
         if (mutate) {
